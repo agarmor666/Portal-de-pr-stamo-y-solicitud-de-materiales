@@ -440,13 +440,16 @@ function procesarReservasFinalizadas() {
   const sheet = getSheet_();
   const headerMap = ensureHeaders_(sheet);
   const rows = getDataRows_(sheet);
-  const now = Date.now();
+  const today = Utilities.formatDate(new Date(), TIME_ZONE, 'yyyy-MM-dd');
   rows.forEach(function(row, index){
     const obj = rowToObject_(row, headerMap);
+    // No recordar préstamos devueltos, rechazados o con devolución ya comunicada.
     if (String(obj['Estado de la reserva']) !== 'Aceptada') return;
-    const endMs = Number(obj['Fin de reserva'] || 0);
-    if (!endMs || endMs > now || String(obj['Recordatorio devolución'] || '')) return;
+    if (String(obj['Recordatorio devolución'] || '').trim()) return;
+    const due = dateToIso_(obj['Devolver antes de'] || obj['Fecha fin'] || '');
+    if (!due || due > today || !String(obj['Correo'] || '').trim()) return;
     sendDueReminder_(obj);
+    // Se marca después de enviarlo correctamente para impedir duplicados.
     sheet.getRange(index + 2, headerMap['Recordatorio devolución'] + 1).setValue(formatDateTime_(new Date()));
   });
 }
@@ -455,16 +458,18 @@ function instalarAvisosDevolucion() {
   const exists = ScriptApp.getProjectTriggers().some(function(t){
     return t.getHandlerFunction() === 'procesarReservasFinalizadas';
   });
-  if (!exists) ScriptApp.newTrigger('procesarReservasFinalizadas').timeBased().everyHours(1).create();
+  if (!exists) ScriptApp.newTrigger('procesarReservasFinalizadas').timeBased().everyDays(1).atHour(9).create();
 }
 
 function sendPendingEmailToRequester_(r) {
   sendEmail_(r['Correo'], '[Reserva ' + r['ID solicitud'] + '] Solicitud pendiente de aceptación',
     emailLayout_('Solicitud de reserva recibida',
       '<p>Hola, <strong>' + escapeHtml_(r['Nombre y apellidos']) + '</strong>.</p>' +
-      '<p>La solicitud está <strong>pendiente de aceptación por Dirección</strong>.</p>' +
+      '<p>Hemos recibido tu solicitud de material. Está <strong>pendiente de aceptación por Dirección</strong>.</p>' +
       summaryHtml_(r) +
-      '<p>Conserva este número de préstamo: <strong>' + escapeHtml_(r['ID solicitud']) + '</strong>.</p>'));
+      '<p><strong>Fecha de inicio solicitada:</strong> ' + escapeHtml_(esDate_(r['Fecha inicio'] || r['Fecha de uso'])) + '<br>' +
+      '<strong>Fecha de devolución solicitada:</strong> ' + escapeHtml_(esDate_(r['Fecha fin'] || r['Fecha inicio'])) + '</p>' +
+      '<p>Recibirás un segundo correo cuando Dirección autorice el préstamo. Conserva tu número de préstamo: <strong>' + escapeHtml_(r['N.º de préstamo'] || r['ID solicitud']) + '</strong>.</p>'));
 }
 
 function sendNewRequestEmailToAdmin_(r) {
@@ -480,9 +485,11 @@ function sendAcceptedEmail_(r) {
   sendEmail_(r['Correo'], '[Reserva ' + r['ID solicitud'] + '] Reserva aceptada',
     emailLayout_('Reserva aceptada',
       '<p>Hola, <strong>' + escapeHtml_(r['Nombre y apellidos']) + '</strong>.</p>' +
+      '<p>Tu préstamo ha sido <strong>aceptado por Dirección</strong>.</p>' +
       summaryHtml_(r) +
-      '<p><strong>Disponible desde:</strong> ' + escapeHtml_(r['Disponible desde']) + '<br>' +
-      '<strong>Devolver antes de:</strong> ' + escapeHtml_(r['Devolver antes de']) + '</p>' +
+      '<p><strong>Fecha de inicio del préstamo:</strong> ' + escapeHtml_(esDate_(r['Disponible desde'] || r['Fecha inicio'])) + '<br>' +
+      '<strong>Fecha límite de devolución:</strong> ' + escapeHtml_(esDate_(r['Devolver antes de'] || r['Fecha fin'])) + '</p>' +
+      '<p>Te enviaremos un recordatorio por correo cuando llegue la fecha de devolución, si todavía figura como pendiente.</p>' +
       (r['Indicaciones'] ? '<p><strong>Indicaciones:</strong> ' + escapeHtml_(r['Indicaciones']) + '</p>' : '') +
       '<p>Cuando hayas dejado el material en su lugar, pulsa este botón:</p>' +
       buttonHtml_(returnUrl, 'He devuelto el material')));
@@ -498,13 +505,19 @@ function sendRejectedEmail_(r) {
 
 function sendDueReminder_(r) {
   const url = returnUrl_(r);
-  const body = emailLayout_('Recordatorio de devolución',
-    '<p>Ha finalizado la reserva del material.</p>' + summaryHtml_(r) +
-    '<p>Cuando esté colocado en su lugar, comunica la devolución:</p>' +
-    buttonHtml_(url, 'He devuelto el material'));
-  sendEmail_(r['Correo'], '[Reserva ' + r['ID solicitud'] + '] Recordatorio de devolución', body);
-  sendEmail_(ADMIN_EMAIL, '[Reserva ' + r['ID solicitud'] + '] Ha finalizado el préstamo',
-    emailLayout_('Préstamo finalizado', summaryHtml_(r) +
+  const number = r['N.º de préstamo'] || r['ID solicitud'];
+  const due = esDate_(r['Devolver antes de'] || r['Fecha fin']);
+  const body = emailLayout_('Recordatorio: fecha de devolución del préstamo',
+    '<p>Hola, <strong>' + escapeHtml_(r['Nombre y apellidos']) + '</strong>.</p>' +
+    '<p>Te recordamos que ha llegado la fecha de devolución del material prestado por el centro.</p>' +
+    summaryHtml_(r) +
+    '<p><strong>N.º de préstamo:</strong> ' + escapeHtml_(number) + '<br>' +
+    '<strong>Fecha límite de devolución:</strong> ' + escapeHtml_(due) + '</p>' +
+    '<p>Si ya has dejado el material en su ubicación correspondiente, comunícalo mediante este botón. Si aún lo tienes, realiza la devolución.</p>' +
+    buttonHtml_(url, 'Comunicar devolución'));
+  sendEmail_(r['Correo'], '[Préstamo ' + number + '] Recordatorio de devolución · ' + due, body);
+  sendEmail_(ADMIN_EMAIL, '[Préstamo ' + number + '] Fecha límite de devolución alcanzada',
+    emailLayout_('Préstamo pendiente de devolución', summaryHtml_(r) +
       buttonHtml_(PORTAL_URL + '?direccion=1&reserva=' + encodeURIComponent(r['ID solicitud']), 'Abrir gestión')));
 }
 

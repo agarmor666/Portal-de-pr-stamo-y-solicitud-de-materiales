@@ -516,9 +516,14 @@ function sendDueReminder_(r) {
     '<p>Si ya has dejado el material en su ubicación correspondiente, comunícalo mediante este botón. Si aún lo tienes, realiza la devolución.</p>' +
     buttonHtml_(url, 'Comunicar devolución'));
   sendEmail_(r['Correo'], '[Préstamo ' + number + '] Recordatorio de devolución · ' + due, body);
-  sendEmail_(ADMIN_EMAIL, '[Préstamo ' + number + '] Fecha límite de devolución alcanzada',
-    emailLayout_('Préstamo pendiente de devolución', summaryHtml_(r) +
-      buttonHtml_(PORTAL_URL + '?direccion=1&reserva=' + encodeURIComponent(r['ID solicitud']), 'Abrir gestión')));
+  // El aviso a Dirección no debe provocar duplicados del correo al docente.
+  try {
+    sendEmail_(ADMIN_EMAIL, '[Préstamo ' + number + '] Fecha límite de devolución alcanzada',
+      emailLayout_('Préstamo pendiente de devolución', summaryHtml_(r) +
+        buttonHtml_(PORTAL_URL + '?direccion=1&reserva=' + encodeURIComponent(r['ID solicitud']), 'Abrir gestión')));
+  } catch (error) {
+    console.error('Aviso de vencimiento a Dirección no enviado: ' + errorMessage_(error));
+  }
 }
 
 function sendReturnReportedEmailToAdmin_(r) {

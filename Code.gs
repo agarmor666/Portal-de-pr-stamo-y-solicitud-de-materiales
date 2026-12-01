@@ -544,8 +544,6 @@ function sendReturnedEmail_(r) {
 function legacyLoans_() {
   // Inventario previo, distinto de solicitudes registradas en la hoja.
   return new Set([
-    'Carro nº 4 · Portátil 1 — NXVPREB0031032DC5D7600',
-    'Carro nº 4 · Portátil 2 — NXVPREB0031032F1837600',
     'Carro nº 6 · Chromebook 6 — MP28D502',
     'Carro nº 7 · Chromebook extra 25 — MP28CYN3'
   ]);

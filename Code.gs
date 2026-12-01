@@ -179,7 +179,7 @@ const HEADERS = [
   'Fecha de uso','Duración','Estado de la reserva','ID solicitud','Disponible desde',
   'Devolver antes de','Indicaciones','Fecha de respuesta','Finalidad didáctica','Token de gestión',
   'Fecha inicio','Tramo inicio','Fecha fin','Tramo fin','Fin de reserva',
-  'Recordatorio devolución','Fecha devolución comunicada','Fecha devolución confirmada','Equipos incluidos'
+  'Recordatorio devolución','Fecha devolución comunicada','Fecha devolución confirmada','Equipos incluidos','N.º de préstamo'
 ];
 
 const ACTIVE_STATUSES = [
@@ -296,6 +296,7 @@ function submitReservation_(data) {
     : formatLongDateEs_(String(data.fechaInicio)) + ' → ' + formatLongDateEs_(String(data.fechaFin)));
   set_(row, headerMap, 'Estado de la reserva', 'Pendiente de aceptación');
   set_(row, headerMap, 'ID solicitud', requestId);
+  set_(row, headerMap, 'N.º de préstamo', requestId);
   set_(row, headerMap, 'Finalidad didáctica', '');
   set_(row, headerMap, 'Token de gestión', managementToken);
   set_(row, headerMap, 'Fecha inicio', dateFromIso_(String(data.fechaInicio)));
@@ -313,7 +314,7 @@ function submitReservation_(data) {
   sendPendingEmailToRequester_(record);
   sendNewRequestEmailToAdmin_(record);
 
-  return jsonResponse_({result:'success',ok:true,requestId:requestId,status:'Pendiente de aceptación'});
+  return jsonResponse_({result:'success',ok:true,requestId:requestId,loanNumber:requestId,status:'Pendiente de aceptación'});
 }
 
 function personInitials_(fullName) {
@@ -327,6 +328,7 @@ function nextLoanId_(sheet,map,requester) {
   const col=map['ID solicitud']+1;
   const last=sheet.getLastRow();
   const old=last>1?sheet.getRange(2,col,last-1,1).getValues().flat():[];
+  if(map['N.º de préstamo'] !== undefined && last > 1) old.push.apply(old,sheet.getRange(2,map['N.º de préstamo']+1,last-1,1).getValues().flat());
   let max=0;
   old.forEach(function(value){
     const match=String(value||'').match(new RegExp('^PRE-'+year+'-(\\d{4,})-'));
@@ -633,7 +635,7 @@ function publicRecord_(r, rowNumber) {
   const startRaw = r['Fecha inicio'] || r['Fecha de uso'] || '';
   const endRaw = r['Fecha fin'] || startRaw;
   return {
-    rowNumber:rowNumber, requestId:String(r['ID solicitud'] || ''), createdAt:displayValue_(r['Fecha y hora']),
+    rowNumber:rowNumber, requestId:String(r['ID solicitud'] || ''), loanNumber:String(r['N.º de préstamo'] || r['ID solicitud'] || ''), createdAt:displayValue_(r['Fecha y hora']),
     requester:String(r['Nombre y apellidos'] || ''), group:String(r['Curso o grupo'] || ''),
     email:String(r['Correo'] || ''), category:String(r['Categoría'] || ''), material:String(r['Material'] || ''),
     includedItems: String(r['Equipos incluidos'] || ''),
@@ -759,7 +761,7 @@ function summaryHtml_(r) {
   const slotStart = String(r['Tramo inicio'] || '');
   const slotEnd = String(r['Tramo fin'] || '');
   return '<table style="border-collapse:collapse;width:100%;max-width:620px">' +
-    summaryRow_('N.º de préstamo',r['ID solicitud']) + summaryRow_('Solicitante',r['Nombre y apellidos']) +
+    summaryRow_('N.º de préstamo',r['N.º de préstamo'] || r['ID solicitud']) + summaryRow_('Solicitante',r['Nombre y apellidos']) +
     summaryRow_('Curso, grupo o uso',r['Curso o grupo']) + summaryRow_('Material',r['Material']) +
     (r['Equipos incluidos'] ? summaryRow_('Equipos incluidos', (function(){try{return JSON.parse(r['Equipos incluidos']).join(', ');}catch(e){return r['Equipos incluidos'];}})()) : '') +
     summaryRow_('Inicio',start + (slotStart ? ' · ' + slotStart : '')) +
